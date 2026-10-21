@@ -115,7 +115,7 @@ func (f *Feature) set(s *esphome.Switch, on bool, save func(bool) error) {
 // without them, offers the switches but cannot keep them.
 func Installed() (airplay, spotify bool) {
 	have := func(p string) bool { _, err := os.Stat(p); return err == nil }
-	return have(avahiPath) && have(shairportPath), have(avahiPath) && have(librespotPath)
+	return have(avahiPath) && have(shairportPath) && companionsInstalled(), have(avahiPath) && have(librespotPath)
 }
 
 // Run keeps what runs matching the switches.

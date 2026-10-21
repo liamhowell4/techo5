@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
@@ -56,15 +57,20 @@ func runAirPlayReceiver(ctx context.Context, name string) {
 		airplayRemote.forget()
 		media.Get().ReceiverGone(home.AirPlayName)
 	}()
+	// NQPTP runs beside shairport-sync in AirPlay 2 mode, and must be up first; the returned function
+	// stops it once the receiver has stopped, so a switch turned off leaves nothing behind.
+	if airPlayMode() {
+		stopCompanions := startCompanions(ctx, name)
+		defer stopCompanions()
+	}
 	safe.Go("airplay audio", func() { pump(ctx, home.AirPlayName, r, nil, airplayStarts) })
 	supervise(ctx, program{name: "shairport-sync", path: shairportPath, args: []string{"-c", conf}, stdout: w, cred: cred})
 }
 
-// The ports AirPlay is reached on, fixed so a firewall can let them through (the Dot's does): the
-// session on airplayPort, and the audio, control and timing on airplayUDPCount ports from
-// airplayUDPBase.
+// The ports AirPlay is reached on: the session on airPlayPort (airplay2_on.go, airplay2_off.go), and
+// the audio, control and timing on airplayUDPCount ports from airplayUDPBase. These are AirPlay 1's
+// ports; AirPlay 2 negotiates its own.
 const (
-	airplayPort     = 5000
 	airplayUDPBase  = 6001
 	airplayUDPCount = 10
 )
@@ -77,11 +83,20 @@ const (
 // which airplaySession counts on, and allows for the end of one coming late.
 //
 // The name is cut to fit the mDNS instance it is advertised as (airplayName).
+//
+// An AirPlay 2 build asks for AirPlay 2 by name (serviceType). Left to itself, shairport-sync falls
+// back to classic AirPlay when NQPTP is missing — it advertises, plays, and says nothing — so the mode
+// is forced and a missing NQPTP is a fatal error in shairport-sync instead.
 func shairportConf(name, metaPipe string) string {
 	name = airplayName(name)
+	port, service := airplayPortClassic, ""
+	if airPlayMode() {
+		port, service = airPlayPort2, "\tservice_type = \"airplay2\";\n"
+	}
+
 	return fmt.Sprintf(`general = {
 	name = %s;
-	output_backend = "stdout";
+%s	output_backend = "stdout";
 	mdns_backend = "avahi";
 	interpolation = "soxr";
 	port = %d;
@@ -103,8 +118,18 @@ metadata = {
 	pipe_name = %s;
 	pipe_timeout = 5000;
 };
-`, confString(name), airplayPort, airplayUDPBase, airplayUDPCount, audioRate, audioChannels, yesNo(home.HasScreen()), confString(metaPipe))
+`, confString(name), service, port, airplayUDPBase, airplayUDPCount, audioRate, audioChannels, yesNo(home.HasScreen()), confString(metaPipe))
 }
+
+// airPlayPortClassic is where a classic receiver listens, and where every stock image listens.
+const airplayPortClassic = 5000
+
+// airPlay2Wanted is the device's setting, a variable for the tests.
+var airPlay2Wanted = func() bool { return config.Get().Streaming.AirPlay2 }
+
+// airPlayMode is whether this run asks for AirPlay 2: a build that can do it (airplay2_on.go) and a
+// device switched to it. Classic otherwise, which is what a stock image is.
+func airPlayMode() bool { return airPlay2 && airPlay2Wanted() }
 
 // airplayName is the device's name as AirPlay advertises it: cut to fit one DNS label
 // (layout.LabelMax), less the 12 hex digits of the device id and the @ that start the RAOP instance

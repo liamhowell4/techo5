@@ -7,6 +7,11 @@ type Streaming struct {
 	AirPlay bool `json:"airplay,omitempty"`
 	Spotify bool `json:"spotify,omitempty"`
 
+	// AirPlay2 asks for AirPlay 2 rather than classic AirPlay, where the build carries it (the airplay2
+	// build tag and the NQPTP it needs). Off on a new device, and absent from images built without it:
+	// the two are the same AirPlay switch, one serving a newer protocol.
+	AirPlay2 bool `json:"airplay2,omitempty"`
+
 	// DLNA makes the device a DLNA renderer (feature/dlna): apps and music servers on the network send
 	// it songs. Off on a new device, as the others are.
 	DLNA bool `json:"dlna,omitempty"`
@@ -20,6 +25,10 @@ type StreamingWriter struct{ st *Store }
 
 func (w StreamingWriter) AirPlay(v bool) error {
 	return w.st.Update(func(c *Config) { c.Streaming.AirPlay = v })
+}
+
+func (w StreamingWriter) AirPlay2(v bool) error {
+	return w.st.Update(func(c *Config) { c.Streaming.AirPlay2 = v })
 }
 
 func (w StreamingWriter) DLNAID(v string) error {
